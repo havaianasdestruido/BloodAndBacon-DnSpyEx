@@ -221,31 +221,42 @@ namespace Blood
 		// Token: 0x06000B20 RID: 2848 RVA: 0x002E0CB0 File Offset: 0x002DEEB0
 		private string botPath(ref List<float> floorplot, ref List<Vector2> botPath, Vector2 startpos, Vector2 destiny)
 		{
-			List<Vector2> list = new List<Vector2>();
+			int nodeCount = floorplot.Count / 2;
 			float num = 800f;
 			int num2 = -1;
-			for (int i = 0; i < floorplot.Count; i += 2)
+			bool cacheValid = this.cachedPlotPts != null && this.cachedPlotPts.Length == nodeCount && this.cachedPlotAdj != null;
+			for (int k = 0; k < nodeCount; k++)
 			{
-				list.Add(new Vector2(floorplot[i] + 0f, floorplot[i + 1] + 0f));
-				float num3 = Vector2.Distance(new Vector2(floorplot[i] + 0f, floorplot[i + 1] + 0f), startpos);
+				float px = floorplot[k * 2] + 0f;
+				float py = floorplot[k * 2 + 1] + 0f;
+				Vector2 pt = new Vector2(px, py);
+				if (cacheValid && (this.cachedPlotPts[k].X != px || this.cachedPlotPts[k].Y != py))
+				{
+					cacheValid = false;
+				}
+				float num3 = Vector2.Distance(pt, startpos);
 				if (num3 <= num)
 				{
 					num = num3;
-					num2 = i;
+					num2 = k;
 				}
 			}
 			if (num2 == -1)
 			{
 				return "lost early";
 			}
-			Vector2 vector = new Vector2(floorplot[num2] + 0f, floorplot[num2 + 1] + 0f);
-			List<Vector2> search = new List<Vector2>();
-			List<Vector2> list2 = new List<Vector2>();
-			list.ForEach(delegate(Vector2 item)
+			if (!cacheValid)
 			{
-				search.Add(item);
-			});
-			bool flag = this.buildbotPath(ref search, ref list2, vector, destiny);
+				this.buildPlotGraph(floorplot, nodeCount);
+			}
+			bool[] available = this.cachedPlotAvail;
+			for (int k = 0; k < nodeCount; k++)
+			{
+				available[k] = true;
+			}
+			List<Vector2> list2 = new List<Vector2>();
+			Random random = new Random();
+			bool flag = this.buildbotPathIndexed(num2, destiny, list2, available, random);
 			botPath.Clear();
 			for (int j = 0; j < list2.Count; j++)
 			{
@@ -259,52 +270,132 @@ namespace Blood
 			return "good";
 		}
 
-		// Token: 0x06000B21 RID: 2849 RVA: 0x002E0DF4 File Offset: 0x002DEFF4
-		private bool buildbotPath(ref List<Vector2> source, ref List<Vector2> result, Vector2 start, Vector2 end)
+		private void buildPlotGraph(List<float> floorplot, int nodeCount)
 		{
-			bool flag = true;
-			Random random = new Random();
-			List<Vector2> list = new List<Vector2>();
-			for (int i = 0; i < source.Count; i++)
+			Vector2[] pts = new Vector2[nodeCount];
+			const float cellSize = 400f;
+			Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>(nodeCount);
+			for (int k = 0; k < nodeCount; k++)
 			{
-				float num = Vector2.Distance(start, source[i]);
-				if (num > 50f && num <= 400f)
+				Vector2 pt = new Vector2(floorplot[k * 2] + 0f, floorplot[k * 2 + 1] + 0f);
+				pts[k] = pt;
+				int cx = (int)Math.Floor((double)(pt.X / cellSize));
+				int cy = (int)Math.Floor((double)(pt.Y / cellSize));
+				long key = ((long)cx << 32) | (long)((uint)cy);
+				List<int> cell;
+				if (!grid.TryGetValue(key, out cell))
 				{
-					list.Add(source[i]);
+					cell = new List<int>(4);
+					grid.Add(key, cell);
+				}
+				cell.Add(k);
+			}
+			int[][] adj = new int[nodeCount][];
+			List<int> neighbors = new List<int>(16);
+			for (int u = 0; u < nodeCount; u++)
+			{
+				neighbors.Clear();
+				Vector2 pu = pts[u];
+				int cx = (int)Math.Floor((double)(pu.X / cellSize));
+				int cy = (int)Math.Floor((double)(pu.Y / cellSize));
+				for (int dx = -1; dx <= 1; dx++)
+				{
+					for (int dy = -1; dy <= 1; dy++)
+					{
+						long key = ((long)(cx + dx) << 32) | (long)((uint)(cy + dy));
+						List<int> cell;
+						if (!grid.TryGetValue(key, out cell))
+						{
+							continue;
+						}
+						for (int c = 0; c < cell.Count; c++)
+						{
+							int v = cell[c];
+							float d = Vector2.Distance(pu, pts[v]);
+							if (d > 50f && d <= 400f)
+							{
+								neighbors.Add(v);
+							}
+						}
+					}
+				}
+				adj[u] = neighbors.ToArray();
+			}
+			this.cachedPlotPts = pts;
+			this.cachedPlotAdj = adj;
+			this.cachedPlotAvail = new bool[nodeCount];
+		}
+
+		private bool buildbotPathIndexed(int startIdx, Vector2 end, List<Vector2> result, bool[] available, Random random)
+		{
+			int[] adj = this.cachedPlotAdj[startIdx];
+			int candCount = 0;
+			int singleIdx = -1;
+			for (int i = 0; i < adj.Length; i++)
+			{
+				int v = adj[i];
+				if (available[v])
+				{
+					singleIdx = v;
+					candCount++;
 				}
 			}
-			if (list.Count == 0)
+			if (candCount == 0)
 			{
 				return false;
 			}
-			List<Vector2> list2 = new List<Vector2>();
-			while (list.Count > 0)
+			if (candCount == 1)
 			{
-				int num2 = random.Next(0, list.Count);
-				list2.Add(list[num2]);
-				list.RemoveAt(num2);
-			}
-			for (int j = 0; j < list2.Count; j++)
-			{
-				if (Vector2.DistanceSquared(end, list2[j]) <= (500f) * (500f) /* Bolt: Optimized by replacing expensive square root Distance calculation with DistanceSquared */)
+				Vector2 nextPt = this.cachedPlotPts[singleIdx];
+				if (Vector2.DistanceSquared(end, nextPt) <= 250000f)
 				{
-					result.Add(list2[j]);
+					result.Add(nextPt);
 					return true;
 				}
-				start = list2[j];
-				source.Remove(start);
-				result.Add(start);
-				flag = this.buildbotPath(ref source, ref result, start, end);
-				if (flag)
+				available[singleIdx] = false;
+				result.Add(nextPt);
+				if (this.buildbotPathIndexed(singleIdx, end, result, available, random))
 				{
 					return true;
 				}
-				if (!flag)
+				result.RemoveAt(result.Count - 1);
+				return false;
+			}
+			int[] cand = new int[candCount];
+			int ci = 0;
+			for (int i = 0; i < adj.Length; i++)
+			{
+				int v = adj[i];
+				if (available[v])
 				{
-					result.Remove(start);
+					cand[ci++] = v;
 				}
 			}
-			return flag;
+			for (int k = candCount - 1; k > 0; k--)
+			{
+				int swapIdx = random.Next(0, k + 1);
+				int tmp = cand[k];
+				cand[k] = cand[swapIdx];
+				cand[swapIdx] = tmp;
+			}
+			for (int j = 0; j < candCount; j++)
+			{
+				int nextIdx = cand[j];
+				Vector2 nextPt = this.cachedPlotPts[nextIdx];
+				if (Vector2.DistanceSquared(end, nextPt) <= 250000f)
+				{
+					result.Add(nextPt);
+					return true;
+				}
+				available[nextIdx] = false;
+				result.Add(nextPt);
+				if (this.buildbotPathIndexed(nextIdx, end, result, available, random))
+				{
+					return true;
+				}
+				result.RemoveAt(result.Count - 1);
+			}
+			return false;
 		}
 
 		// Token: 0x06000B22 RID: 2850 RVA: 0x002E0F0C File Offset: 0x002DF10C
@@ -990,6 +1081,12 @@ namespace Blood
 
 		// Token: 0x04002DCF RID: 11727
 		private Texture2D redsquare;
+
+		private Vector2[] cachedPlotPts;
+
+		private int[][] cachedPlotAdj;
+
+		private bool[] cachedPlotAvail;
 
 		// Token: 0x02000134 RID: 308
 		public class overhead
