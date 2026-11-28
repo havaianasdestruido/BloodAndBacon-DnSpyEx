@@ -24115,7 +24115,12 @@ namespace Blood
 				return;
 			}
 			ModelMeshPart modelMeshPart = this.sc.decal2.Meshes[0].MeshParts[0];
-			hole.stainBuffer.SetData<BloodnBacon3P.hitStream>(hole.stainTrans2.ToArray(), 1, num, SetDataOptions.Discard);
+			if (hole.stainTrans == null || hole.stainTrans.Length < hole.stainTrans2.Count)
+			{
+				hole.stainTrans = new BloodnBacon3P.hitStream[hole.stainTrans2.Count];
+			}
+			hole.stainTrans2.CopyTo(1, hole.stainTrans, 1, num);
+			hole.stainBuffer.SetData<BloodnBacon3P.hitStream>(hole.stainTrans, 1, num, SetDataOptions.Discard);
 			Effect effect = modelMeshPart.Effect;
 			effect.Parameters["World1"].SetValue(world);
 			effect.CurrentTechnique = effect.Techniques["HardwareInstancing2"];
@@ -24138,7 +24143,12 @@ namespace Blood
 			}
 			int num = 1;
 			ModelMeshPart modelMeshPart = this.sc.decal2.Meshes[0].MeshParts[0];
-			hole.stainBuffer.SetData<BloodnBacon3P.hitStream>(hole.stainTrans2.ToArray(), 0, num, SetDataOptions.Discard);
+			if (hole.stainTrans == null || hole.stainTrans.Length < 1)
+			{
+				hole.stainTrans = new BloodnBacon3P.hitStream[1];
+			}
+			hole.stainTrans[0] = hole.stainTrans2[0];
+			hole.stainBuffer.SetData<BloodnBacon3P.hitStream>(hole.stainTrans, 0, num, SetDataOptions.Discard);
 			Effect effect = modelMeshPart.Effect;
 			effect.Parameters["World1"].SetValue(world);
 			effect.CurrentTechnique = effect.Techniques["TracerCursor"];
@@ -25167,26 +25177,36 @@ namespace Blood
 			float num = this.ffsize[brushsize];
 			bool flag = false;
 			Vector3 vector = cursor.closestIntersection * cursor.rayDir + cursor.rayPos;
-			for (int i = 1; i < this.farm2.stainTrans2.Count; i++)
+			int count = this.farm2.stainTrans2.Count;
+			int writeIdx = 1;
+			for (int i = 1; i < count; i++)
 			{
-				Matrix trans = this.farm2.stainTrans2[i].Trans;
+				BloodnBacon3P.hitStream item = this.farm2.stainTrans2[i];
+				Matrix trans = item.Trans;
 				Vector3 vector2;
 				Quaternion quaternion;
 				Vector3 vector3;
 				trans.Decompose(out vector2, out quaternion, out vector3);
 				if (Vector3.DistanceSquared(vector, vector3) < (vector2.X * 0.5f + num) * (vector2.X * 0.5f + num) /* Bolt: Optimized by replacing expensive square root Distance calculation with DistanceSquared */)
 				{
-					this.farm2.stainTrans2.RemoveAt(i);
-					if (this.farm2.stainTrans2.Count > 1)
-					{
-						i--;
-					}
 					if (!flag)
 					{
 						this.sc.drip.Play(this.sc.ev, -0.4f, 0f);
 					}
 					flag = true;
 				}
+				else
+				{
+					if (writeIdx != i)
+					{
+						this.farm2.stainTrans2[writeIdx] = item;
+					}
+					writeIdx++;
+				}
+			}
+			if (writeIdx < count)
+			{
+				this.farm2.stainTrans2.RemoveRange(writeIdx, count - writeIdx);
 			}
 			if (send)
 			{
@@ -25212,26 +25232,36 @@ namespace Blood
 			float num = this.ffsize[brushsize];
 			bool flag = false;
 			Vector3 vector = cursor.closestIntersection * cursor.rayDir + cursor.rayPos;
-			for (int i = 1; i < this.farm2.stainTrans2.Count; i++)
+			int count = this.farm2.stainTrans2.Count;
+			int writeIdx = 1;
+			for (int i = 1; i < count; i++)
 			{
-				Matrix trans = this.farm2.stainTrans2[i].Trans;
+				BloodnBacon3P.hitStream item = this.farm2.stainTrans2[i];
+				Matrix trans = item.Trans;
 				Vector3 vector2;
 				Quaternion quaternion;
 				Vector3 vector3;
 				trans.Decompose(out vector2, out quaternion, out vector3);
-				if (Vector3.DistanceSquared(vector, vector3) < (vector2.X * 0.5f + num) * (vector2.X * 0.5f + num) /* Bolt: Optimized by replacing expensive square root Distance calculation with DistanceSquared */ && brushcolor == (int)this.farm2.stainTrans2[i].Fade)
+				if (Vector3.DistanceSquared(vector, vector3) < (vector2.X * 0.5f + num) * (vector2.X * 0.5f + num) /* Bolt: Optimized by replacing expensive square root Distance calculation with DistanceSquared */ && brushcolor == (int)item.Fade)
 				{
-					this.farm2.stainTrans2.RemoveAt(i);
-					if (this.farm2.stainTrans2.Count > 1)
-					{
-						i--;
-					}
 					if (!flag)
 					{
 						this.sc.drip.Play(this.sc.ev, -0.4f, 0f);
 					}
 					flag = true;
 				}
+				else
+				{
+					if (writeIdx != i)
+					{
+						this.farm2.stainTrans2[writeIdx] = item;
+					}
+					writeIdx++;
+				}
+			}
+			if (writeIdx < count)
+			{
+				this.farm2.stainTrans2.RemoveRange(writeIdx, count - writeIdx);
 			}
 			if (send)
 			{

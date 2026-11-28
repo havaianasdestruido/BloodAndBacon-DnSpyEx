@@ -551,14 +551,171 @@ namespace Blood
 			Vector2 vector3 = new Vector2(Facility.facilityPlot[0], Facility.facilityPlot[1]);
 			Facility.reachPlot.Add(vector3.X);
 			Facility.reachPlot.Add(vector3.Y);
+			this.populateReachPlot(vector3);
+		}
+
+		private void populateReachPlot(Vector2 startPos)
+		{
+			int nodeCount = Facility.facilityPlot.Count / 2;
+			if (nodeCount <= 1)
+			{
+				return;
+			}
+			Vector2[] pts = new Vector2[nodeCount];
+			const float edgeCell = 400f;
+			Dictionary<long, List<int>> grid400 = new Dictionary<long, List<int>>(nodeCount);
+			for (int k = 0; k < nodeCount; k++)
+			{
+				Vector2 pt = new Vector2(Facility.facilityPlot[k * 2] + 0f, Facility.facilityPlot[k * 2 + 1] + 0f);
+				pts[k] = pt;
+				int cx = (int)Math.Floor((double)(pt.X / edgeCell));
+				int cy = (int)Math.Floor((double)(pt.Y / edgeCell));
+				long key = ((long)cx << 32) | (long)((uint)cy);
+				List<int> cell;
+				if (!grid400.TryGetValue(key, out cell))
+				{
+					cell = new List<int>(4);
+					grid400.Add(key, cell);
+				}
+				cell.Add(k);
+			}
+			float bestDist = 800f;
+			int startIdx = -1;
+			for (int k = 0; k < nodeCount; k++)
+			{
+				float d = Vector2.Distance(pts[k], startPos);
+				if (d <= bestDist)
+				{
+					bestDist = d;
+					startIdx = k;
+				}
+			}
+			if (startIdx == -1)
+			{
+				return;
+			}
+			bool[] reachable = new bool[nodeCount];
+			Queue<int> queue = new Queue<int>();
+			Vector2 root = pts[startIdx];
+			int rcx = (int)Math.Floor((double)(root.X / edgeCell));
+			int rcy = (int)Math.Floor((double)(root.Y / edgeCell));
+			for (int dx = -1; dx <= 1; dx++)
+			{
+				for (int dy = -1; dy <= 1; dy++)
+				{
+					long key = ((long)(rcx + dx) << 32) | (long)((uint)(rcy + dy));
+					List<int> cell;
+					if (!grid400.TryGetValue(key, out cell))
+					{
+						continue;
+					}
+					for (int c = 0; c < cell.Count; c++)
+					{
+						int v = cell[c];
+						if (!reachable[v])
+						{
+							float d = Vector2.Distance(root, pts[v]);
+							if (d > 50f && d <= 400f)
+							{
+								reachable[v] = true;
+								queue.Enqueue(v);
+							}
+						}
+					}
+				}
+			}
+			while (queue.Count > 0)
+			{
+				int u = queue.Dequeue();
+				Vector2 pu = pts[u];
+				int cx = (int)Math.Floor((double)(pu.X / edgeCell));
+				int cy = (int)Math.Floor((double)(pu.Y / edgeCell));
+				for (int dx = -1; dx <= 1; dx++)
+				{
+					for (int dy = -1; dy <= 1; dy++)
+					{
+						long key = ((long)(cx + dx) << 32) | (long)((uint)(cy + dy));
+						List<int> cell;
+						if (!grid400.TryGetValue(key, out cell))
+						{
+							continue;
+						}
+						for (int c = 0; c < cell.Count; c++)
+						{
+							int v = cell[c];
+							if (!reachable[v])
+							{
+								float d = Vector2.Distance(pu, pts[v]);
+								if (d > 50f && d <= 400f)
+								{
+									reachable[v] = true;
+									queue.Enqueue(v);
+								}
+							}
+						}
+					}
+				}
+			}
+			const float matchCell = 500f;
+			Dictionary<long, List<Vector2>> grid500 = new Dictionary<long, List<Vector2>>(nodeCount);
+			HashSet<Vector2> addedReach = new HashSet<Vector2>();
+			for (int k = 0; k < nodeCount; k++)
+			{
+				if (!reachable[k])
+				{
+					continue;
+				}
+				Vector2 pt = pts[k];
+				Vector2 canon = new Vector2((pt.X == 0f) ? 0f : pt.X, (pt.Y == 0f) ? 0f : pt.Y);
+				if (!addedReach.Add(canon))
+				{
+					continue;
+				}
+				int cx = (int)Math.Floor((double)(pt.X / matchCell));
+				int cy = (int)Math.Floor((double)(pt.Y / matchCell));
+				long key = ((long)cx << 32) | (long)((uint)cy);
+				List<Vector2> cell;
+				if (!grid500.TryGetValue(key, out cell))
+				{
+					cell = new List<Vector2>(4);
+					grid500.Add(key, cell);
+				}
+				cell.Add(pt);
+			}
+			if (grid500.Count == 0)
+			{
+				return;
+			}
 			for (int m = 2; m < Facility.facilityPlot.Count; m += 2)
 			{
-				Vector2 vector4 = new Vector2(Facility.facilityPlot[m], Facility.facilityPlot[m + 1]);
-				string text = this.botPath(ref Facility.facilityPlot, ref Facility.dummyPlot, vector3, vector4);
-				if (text == "good")
+				Vector2 target = new Vector2(Facility.facilityPlot[m], Facility.facilityPlot[m + 1]);
+				int cx = (int)Math.Floor((double)(target.X / matchCell));
+				int cy = (int)Math.Floor((double)(target.Y / matchCell));
+				bool found = false;
+				for (int dx = -1; dx <= 1 && !found; dx++)
 				{
-					Facility.reachPlot.Add(vector4.X);
-					Facility.reachPlot.Add(vector4.Y);
+					for (int dy = -1; dy <= 1 && !found; dy++)
+					{
+						long key = ((long)(cx + dx) << 32) | (long)((uint)(cy + dy));
+						List<Vector2> cell;
+						if (!grid500.TryGetValue(key, out cell))
+						{
+							continue;
+						}
+						for (int c = 0; c < cell.Count; c++)
+						{
+							if (Vector2.DistanceSquared(target, cell[c]) <= 250000f)
+							{
+								found = true;
+								break;
+							}
+						}
+					}
+				}
+				if (found)
+				{
+					Facility.reachPlot.Add(target.X);
+					Facility.reachPlot.Add(target.Y);
 				}
 			}
 		}

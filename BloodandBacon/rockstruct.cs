@@ -24,6 +24,8 @@ namespace Blood
 			this.rr = new Random();
 			objDupe.objectData = new int[500, 500];
 			this.maxrockCount = count;
+			this.inRockClose = new bool[this.maxrockCount + 1];
+			this.inRockMoving = new bool[this.maxrockCount + 1];
 			this.maxflowerCount = 200;
 			this.rockInst = new objDupe[this.maxrockCount];
 			for (int i = 0; i < this.maxrockCount; i++)
@@ -284,23 +286,17 @@ namespace Blood
 				{
 					if (j != this.rockCount)
 					{
-						this.rockMoving.Remove(j);
-						this.rockClose.Remove(j);
-						if (this.rockClose.Contains(this.rockCount))
+						this.RemoveRockMoving(j);
+						this.RemoveRockClose(j);
+						if (this.inRockClose[this.rockCount])
 						{
-							this.rockClose.Remove(this.rockCount);
-							if (!this.rockClose.Contains(j))
-							{
-								this.rockClose.Add(j);
-							}
+							this.RemoveRockClose(this.rockCount);
+							this.AddRockClose(j);
 						}
 						if (this.rockInst[this.rockCount].move)
 						{
-							this.rockMoving.Remove(this.rockCount);
-							if (!this.rockMoving.Contains(j))
-							{
-								this.rockMoving.Add(j);
-							}
+							this.RemoveRockMoving(this.rockCount);
+							this.AddRockMoving(j);
 						}
 						this.rockInst[j].move = this.rockInst[this.rockCount].move;
 						if (this.rockInst[this.rockCount].onMap)
@@ -334,8 +330,8 @@ namespace Blood
 					else
 					{
 						this.rockInst[j].removeObject();
-						this.rockMoving.Remove(j);
-						this.rockClose.Remove(j);
+						this.RemoveRockMoving(j);
+						this.RemoveRockClose(j);
 						this.rockInst[j].move = false;
 					}
 					this.rockCount--;
@@ -346,14 +342,11 @@ namespace Blood
 				}
 				else if (num6 < 16000000f)
 				{
-					if (!this.rockClose.Contains(j))
-					{
-						this.rockClose.Add(j);
-					}
+					this.AddRockClose(j);
 				}
-				else if (this.rockClose.Contains(j))
+				else
 				{
-					this.rockClose.Remove(j);
+					this.RemoveRockClose(j);
 				}
 			}
 		}
@@ -479,10 +472,7 @@ namespace Blood
 						rover.shockhit = 15;
 						bool flag = true;
 						this.rockInst[num].move = true;
-						if (!this.rockMoving.Contains(num))
-						{
-							this.rockMoving.Add(num);
-						}
+						this.AddRockMoving(num);
 						objDupe objDupe = this.rockInst[num];
 						objDupe.grav.X = objDupe.grav.X + -vector2.X * 10f / this.rockInst[num].mass;
 						objDupe objDupe2 = this.rockInst[num];
@@ -596,10 +586,7 @@ namespace Blood
 							}
 							this.rockInst[num12].grav = Vector3.Reflect(this.rockInst[num12].grav, vector8) * 0.5f;
 							this.rockInst[num14].move = true;
-							if (!this.rockMoving.Contains(num14))
-							{
-								this.rockMoving.Add(num14);
-							}
+							this.AddRockMoving(num14);
 							objDupe objDupe3 = this.rockInst[num14];
 							objDupe3.grav.X = objDupe3.grav.X + -vector8.X * this.rockInst[num12].mass * 4f;
 							objDupe objDupe4 = this.rockInst[num14];
@@ -615,7 +602,8 @@ namespace Blood
 				if (!this.rockInst[num12].move || Vector2.DistanceSquared(new Vector2(vector.X, vector.Z), new Vector2(this.rockInst[num12].mypos.X, this.rockInst[num12].mypos.Z)) > 169000000f /* Bolt: Optimized by replacing expensive square root Distance calculation with DistanceSquared */)
 				{
 					this.rockInst[num12].move = false;
-					this.rockMoving.Remove(num12);
+					this.inRockMoving[num12] = false;
+					this.rockMoving.RemoveAt(l);
 				}
 			}
 			for (int n = 0; n < this.rock1Count; n++)
@@ -706,20 +694,17 @@ namespace Blood
 			objectData[this.rockInst[k].objx, this.rockInst[k].objz] = 0;
 			if (k != this.rockCount)
 			{
-				this.rockMoving.Remove(k);
-				this.rockClose.Remove(k);
-				if (this.rockClose.Contains(this.rockCount))
+				this.RemoveRockMoving(k);
+				this.RemoveRockClose(k);
+				if (this.inRockClose[this.rockCount])
 				{
-					this.rockClose.Remove(this.rockCount);
-					if (!this.rockClose.Contains(k))
-					{
-						this.rockClose.Add(k);
-					}
+					this.RemoveRockClose(this.rockCount);
+					this.AddRockClose(k);
 				}
 				if (this.rockInst[this.rockCount].move)
 				{
-					this.rockMoving.Remove(this.rockCount);
-					this.rockMoving.Add(k);
+					this.RemoveRockMoving(this.rockCount);
+					this.AddRockMoving(k);
 				}
 				if (this.rockInst[this.rockCount].onMap)
 				{
@@ -753,8 +738,8 @@ namespace Blood
 			else
 			{
 				this.rockInst[k].removeObject();
-				this.rockMoving.Remove(k);
-				this.rockClose.Remove(k);
+				this.RemoveRockMoving(k);
+				this.RemoveRockClose(k);
 				this.rockInst[k].move = false;
 			}
 			this.rockCount--;
@@ -1316,6 +1301,42 @@ namespace Blood
 			height = num10 * vector2.Y + num11 * vector3.Y + num12 * vector4.Y;
 		}
 
+		private void AddRockClose(int idx)
+		{
+			if (!this.inRockClose[idx])
+			{
+				this.inRockClose[idx] = true;
+				this.rockClose.Add(idx);
+			}
+		}
+
+		private void RemoveRockClose(int idx)
+		{
+			if (this.inRockClose[idx])
+			{
+				this.inRockClose[idx] = false;
+				this.rockClose.Remove(idx);
+			}
+		}
+
+		private void AddRockMoving(int idx)
+		{
+			if (!this.inRockMoving[idx])
+			{
+				this.inRockMoving[idx] = true;
+				this.rockMoving.Add(idx);
+			}
+		}
+
+		private void RemoveRockMoving(int idx)
+		{
+			if (this.inRockMoving[idx])
+			{
+				this.inRockMoving[idx] = false;
+				this.rockMoving.Remove(idx);
+			}
+		}
+
 		// Token: 0x040012FD RID: 4861
 		public float flowerDistance;
 
@@ -1363,6 +1384,10 @@ namespace Blood
 
 		// Token: 0x0400130C RID: 4876
 		public List<int> rockClose = new List<int>();
+
+		private bool[] inRockClose;
+
+		private bool[] inRockMoving;
 
 		// Token: 0x0400130D RID: 4877
 		public Vector2 myPOS = new Vector2(0f, 0f);
