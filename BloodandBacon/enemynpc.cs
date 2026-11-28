@@ -256,6 +256,7 @@ namespace Blood
 			Array.Resize<Vector3>(ref this.plot3, num);
 			streamReader.Close();
 			streamReader.Dispose();
+			this.buildPlot3Graph();
 		}
 
 		// Token: 0x06000979 RID: 2425 RVA: 0x00254D28 File Offset: 0x00252F28
@@ -1034,16 +1035,187 @@ namespace Blood
 			}
 		}
 
+		private void ensurePlot3Graph()
+		{
+			if (this.plot3 != null && (this.plot3Adj135 == null || this.plot3Adj135.Length != this.plot3.Length))
+			{
+				this.buildPlot3Graph();
+			}
+		}
+
+		private void buildPlot3Graph()
+		{
+			int n = (this.plot3 == null) ? 0 : this.plot3.Length;
+			this.plot3Adj135 = new int[n][];
+			this.plot3Adj125 = new int[n][];
+			this.pathOrder = new int[n];
+			this.pathRank = new int[n];
+			this.pathAvailable = new bool[n];
+			this.plot3HasDuplicates = false;
+			if (n == 0)
+			{
+				return;
+			}
+			const float cellSize = 135f;
+			Dictionary<long, List<int>> grid = new Dictionary<long, List<int>>(n);
+			HashSet<Vector3> seen = new HashSet<Vector3>();
+			for (int u = 0; u < n; u++)
+			{
+				Vector3 p = this.plot3[u];
+				Vector3 canon = new Vector3((p.X == 0f) ? 0f : p.X, (p.Y == 0f) ? 0f : p.Y, (p.Z == 0f) ? 0f : p.Z);
+				if (!seen.Add(canon))
+				{
+					this.plot3HasDuplicates = true;
+				}
+				int cx = (int)Math.Floor((double)(p.X / cellSize));
+				int cz = (int)Math.Floor((double)(p.Z / cellSize));
+				long key = ((long)cx << 32) | (long)((uint)cz);
+				List<int> cell;
+				if (!grid.TryGetValue(key, out cell))
+				{
+					cell = new List<int>(4);
+					grid.Add(key, cell);
+				}
+				cell.Add(u);
+			}
+			List<int> n135 = new List<int>(16);
+			List<int> n125 = new List<int>(16);
+			for (int u = 0; u < n; u++)
+			{
+				n135.Clear();
+				n125.Clear();
+				Vector2 pu = new Vector2(this.plot3[u].X, this.plot3[u].Z);
+				int cx = (int)Math.Floor((double)(pu.X / cellSize));
+				int cz = (int)Math.Floor((double)(pu.Y / cellSize));
+				for (int dx = -1; dx <= 1; dx++)
+				{
+					for (int dz = -1; dz <= 1; dz++)
+					{
+						long key = ((long)(cx + dx) << 32) | (long)((uint)(cz + dz));
+						List<int> cell;
+						if (!grid.TryGetValue(key, out cell))
+						{
+							continue;
+						}
+						for (int c = 0; c < cell.Count; c++)
+						{
+							int v = cell[c];
+							float d = Vector2.Distance(pu, new Vector2(this.plot3[v].X, this.plot3[v].Z));
+							if (d > 50f && d <= 135f)
+							{
+								n135.Add(v);
+								if (d <= 125f)
+								{
+									n125.Add(v);
+								}
+							}
+						}
+					}
+				}
+				n135.Sort();
+				n125.Sort();
+				this.plot3Adj135[u] = n135.ToArray();
+				this.plot3Adj125[u] = n125.ToArray();
+			}
+		}
+
+		private bool buildPathIndexed(int startIdx, Vector2 end, int seed, List<Vector3> result, int[] rank, bool[] available)
+		{
+			int[] adj = this.plot3Adj135[startIdx];
+			int candCount = 0;
+			int singleIdx = -1;
+			for (int i = 0; i < adj.Length; i++)
+			{
+				int v = adj[i];
+				if (available[v])
+				{
+					singleIdx = v;
+					candCount++;
+				}
+			}
+			if (candCount == 0)
+			{
+				return false;
+			}
+			if (candCount == 1)
+			{
+				Vector3 nextPt = this.plot3[singleIdx];
+				if (Vector2.DistanceSquared(end, new Vector2(nextPt.X, nextPt.Z)) < 15625f)
+				{
+					result.Add(nextPt);
+					return true;
+				}
+				available[singleIdx] = false;
+				result.Add(nextPt);
+				if (this.buildPathIndexed(singleIdx, end, seed + 1, result, rank, available))
+				{
+					return true;
+				}
+				result.RemoveAt(result.Count - 1);
+				return false;
+			}
+			int[] cand = new int[candCount];
+			int ci = 0;
+			for (int i = 0; i < adj.Length; i++)
+			{
+				int v = adj[i];
+				if (available[v])
+				{
+					int rv = rank[v];
+					int pos = ci;
+					while (pos > 0 && rank[cand[pos - 1]] > rv)
+					{
+						cand[pos] = cand[pos - 1];
+						pos--;
+					}
+					cand[pos] = v;
+					ci++;
+				}
+			}
+			Random random = new Random(seed);
+			int[] shuffled = new int[candCount];
+			int rem = candCount;
+			for (int k = 0; k < candCount; k++)
+			{
+				int num2 = random.Next(0, rem);
+				shuffled[k] = cand[num2];
+				rem--;
+				for (int s = num2; s < rem; s++)
+				{
+					cand[s] = cand[s + 1];
+				}
+			}
+			for (int j = 0; j < candCount; j++)
+			{
+				int nextIdx = shuffled[j];
+				Vector3 nextPt = this.plot3[nextIdx];
+				if (Vector2.DistanceSquared(end, new Vector2(nextPt.X, nextPt.Z)) < 15625f)
+				{
+					result.Add(nextPt);
+					return true;
+				}
+				available[nextIdx] = false;
+				result.Add(nextPt);
+				if (this.buildPathIndexed(nextIdx, end, seed + 1, result, rank, available))
+				{
+					return true;
+				}
+				result.RemoveAt(result.Count - 1);
+			}
+			return false;
+		}
+
 		// Token: 0x06000980 RID: 2432 RVA: 0x00258DD8 File Offset: 0x00256FD8
 		public string skeletonPath(int ity, ref enemynpc.npcEnemy n, int i, Vector3 enemypos, Vector2 destination, int myseed)
 		{
-			List<Vector3> list = new List<Vector3>();
+			this.ensurePlot3Graph();
+			int count = this.plot3.Length;
 			float num = 150f;
 			int num2 = -1;
-			for (int j = 0; j < this.plot3.Length; j++)
+			Vector2 enemyPos2D = new Vector2(enemypos.X, enemypos.Z);
+			for (int j = 0; j < count; j++)
 			{
-				list.Add(this.plot3[j]);
-				float num3 = Vector2.Distance(new Vector2(this.plot3[j].X, this.plot3[j].Z), new Vector2(enemypos.X, enemypos.Z));
+				float num3 = Vector2.Distance(new Vector2(this.plot3[j].X, this.plot3[j].Z), enemyPos2D);
 				if (num3 < num)
 				{
 					num = num3;
@@ -1054,49 +1226,109 @@ namespace Blood
 			{
 				return "lost start not found";
 			}
-			Vector3 vector = this.plot3[num2];
 			bool flag = false;
 			List<Vector3> final = new List<Vector3>();
-			List<Vector3> search = new List<Vector3>();
 			List<Vector3> list2 = new List<Vector3>();
 			Random random = new Random(myseed);
-			list.ForEach(delegate(Vector3 item)
+			if (this.plot3HasDuplicates)
 			{
-				search.Add(item);
-			});
-			for (int k = 0; k < 100; k++)
-			{
-				int num4 = random.Next(0, search.Count);
-				int num5 = random.Next(0, search.Count);
-				Vector3 vector2 = search[num4];
-				search[num4] = search[num5];
-				search[num5] = vector2;
-			}
-			for (int l = 0; l < ity; l++)
-			{
-				flag = this.buildPath(ref search, ref list2, vector, destination, myseed);
-				if (final.Count == 0 || (list2.Count < final.Count && flag))
+				Vector3 vector = this.plot3[num2];
+				List<Vector3> list = new List<Vector3>(count);
+				for (int j = 0; j < count; j++)
 				{
-					final.Clear();
-					list2.ForEach(delegate(Vector3 item)
-					{
-						final.Add(item);
-					});
+					list.Add(this.plot3[j]);
 				}
-				search.Clear();
-				list2.Clear();
-				myseed++;
-				list.ForEach(delegate(Vector3 item)
+				List<Vector3> search = new List<Vector3>(list);
+				for (int k = 0; k < 100; k++)
 				{
-					search.Add(item);
-				});
-				for (int m = 0; m < 100; m++)
+					int num4 = random.Next(0, search.Count);
+					int num5 = random.Next(0, search.Count);
+					Vector3 vector2 = search[num4];
+					search[num4] = search[num5];
+					search[num5] = vector2;
+				}
+				for (int l = 0; l < ity; l++)
 				{
-					int num6 = random.Next(0, search.Count);
-					int num7 = random.Next(0, search.Count);
-					Vector3 vector3 = search[num6];
-					search[num6] = search[num7];
-					search[num7] = vector3;
+					flag = this.buildPath(ref search, ref list2, vector, destination, myseed);
+					if (final.Count == 0 || (list2.Count < final.Count && flag))
+					{
+						final.Clear();
+						for (int t = 0; t < list2.Count; t++)
+						{
+							final.Add(list2[t]);
+						}
+					}
+					search.Clear();
+					list2.Clear();
+					myseed++;
+					search.AddRange(list);
+					for (int m = 0; m < 100; m++)
+					{
+						int num6 = random.Next(0, search.Count);
+						int num7 = random.Next(0, search.Count);
+						Vector3 vector3 = search[num6];
+						search[num6] = search[num7];
+						search[num7] = vector3;
+					}
+				}
+			}
+			else
+			{
+				int[] order = this.pathOrder;
+				int[] rank = this.pathRank;
+				bool[] available = this.pathAvailable;
+				for (int idx = 0; idx < count; idx++)
+				{
+					order[idx] = idx;
+				}
+				for (int k = 0; k < 100; k++)
+				{
+					int num4 = random.Next(0, count);
+					int num5 = random.Next(0, count);
+					int tmp = order[num4];
+					order[num4] = order[num5];
+					order[num5] = tmp;
+				}
+				for (int idx = 0; idx < count; idx++)
+				{
+					rank[order[idx]] = idx;
+				}
+				for (int l = 0; l < ity; l++)
+				{
+					for (int idx = 0; idx < count; idx++)
+					{
+						available[idx] = true;
+					}
+					flag = this.buildPathIndexed(num2, destination, myseed, list2, rank, available);
+					if (final.Count == 0 || (list2.Count < final.Count && flag))
+					{
+						final.Clear();
+						for (int t = 0; t < list2.Count; t++)
+						{
+							final.Add(list2[t]);
+						}
+					}
+					list2.Clear();
+					myseed++;
+					if (l + 1 < ity)
+					{
+						for (int idx = 0; idx < count; idx++)
+						{
+							order[idx] = idx;
+						}
+						for (int m = 0; m < 100; m++)
+						{
+							int num6 = random.Next(0, count);
+							int num7 = random.Next(0, count);
+							int tmp = order[num6];
+							order[num6] = order[num7];
+							order[num7] = tmp;
+						}
+						for (int idx = 0; idx < count; idx++)
+						{
+							rank[order[idx]] = idx;
+						}
+					}
 				}
 			}
 			if (final.Count < 3 && flag)
@@ -1192,57 +1424,123 @@ namespace Blood
 		// Token: 0x06000983 RID: 2435 RVA: 0x00259488 File Offset: 0x00257688
 		public string skullChasePath(int ity, ref enemynpc.npcEnemy n, int i, Vector3 enemypos, Vector2 destination, int myseed)
 		{
-			List<Vector3> list = new List<Vector3>();
+			this.ensurePlot3Graph();
+			int count = this.plot3.Length;
 			float num = 130f;
 			int num2 = -1;
-			int num3 = 0;
-			for (int j = 0; j < this.plot3.Length; j++)
-			{
-				float num4 = Vector2.Distance(destination, new Vector2(enemypos.X, enemypos.Z)) + 400f;
-				float num5 = Vector2.Distance(destination, new Vector2(this.plot3[j].X, this.plot3[j].Z));
-				float num6 = Vector2.Distance(new Vector2(this.plot3[j].X, this.plot3[j].Z), new Vector2(enemypos.X, enemypos.Z));
-				if (num6 <= num4)
-				{
-					num3++;
-					list.Add(this.plot3[j]);
-					if (num6 < num && num5 <= num4)
-					{
-						num = num6;
-						num2 = j;
-					}
-				}
-			}
-			if (num2 == -1)
-			{
-				enemyDupe.isChasing = -1;
-				return "nostart";
-			}
-			Vector3 vector = this.plot3[num2];
+			Vector2 enemyPos2D = new Vector2(enemypos.X, enemypos.Z);
+			float num4 = Vector2.Distance(destination, enemyPos2D) + 400f;
 			bool flag = false;
 			List<Vector3> final = new List<Vector3>();
-			List<Vector3> search = new List<Vector3>();
-			List<Vector3> list2 = new List<Vector3>();
-			list.ForEach(delegate(Vector3 item)
+			if (this.plot3HasDuplicates)
 			{
-				search.Add(item);
-			});
-			for (int k = 0; k < ity; k++)
-			{
-				flag = this.buildChasePath(ref search, ref list2, vector, destination, myseed);
-				if (final.Count == 0 || (list2.Count < final.Count && flag))
+				List<Vector3> list = new List<Vector3>();
+				for (int j = 0; j < count; j++)
 				{
-					final.Clear();
-					list2.ForEach(delegate(Vector3 item)
+					Vector2 pt2D = new Vector2(this.plot3[j].X, this.plot3[j].Z);
+					float num5 = Vector2.Distance(destination, pt2D);
+					float num6 = Vector2.Distance(pt2D, enemyPos2D);
+					if (num6 <= num4)
 					{
-						final.Add(item);
-					});
+						list.Add(this.plot3[j]);
+						if (num6 < num && num5 <= num4)
+						{
+							num = num6;
+							num2 = j;
+						}
+					}
 				}
-				search.Clear();
-				list2.Clear();
-				list.ForEach(delegate(Vector3 item)
+				if (num2 == -1)
 				{
-					search.Add(item);
-				});
+					enemyDupe.isChasing = -1;
+					return "nostart";
+				}
+				Vector3 vector = this.plot3[num2];
+				List<Vector3> search = new List<Vector3>(list);
+				List<Vector3> list2 = new List<Vector3>();
+				for (int k = 0; k < ity; k++)
+				{
+					flag = this.buildChasePath(ref search, ref list2, vector, destination, myseed);
+					if (final.Count == 0 || (list2.Count < final.Count && flag))
+					{
+						final.Clear();
+						for (int t = 0; t < list2.Count; t++)
+						{
+							final.Add(list2[t]);
+						}
+					}
+					search.Clear();
+					list2.Clear();
+					search.AddRange(list);
+				}
+			}
+			else
+			{
+				bool[] available = this.pathAvailable;
+				for (int j = 0; j < count; j++)
+				{
+					Vector2 pt2D = new Vector2(this.plot3[j].X, this.plot3[j].Z);
+					float num5 = Vector2.Distance(destination, pt2D);
+					float num6 = Vector2.Distance(pt2D, enemyPos2D);
+					if (num6 <= num4)
+					{
+						available[j] = true;
+						if (num6 < num && num5 <= num4)
+						{
+							num = num6;
+							num2 = j;
+						}
+					}
+					else
+					{
+						available[j] = false;
+					}
+				}
+				if (num2 == -1)
+				{
+					enemyDupe.isChasing = -1;
+					return "nostart";
+				}
+				if (ity > 0)
+				{
+					int curIdx = num2;
+					while (true)
+					{
+						int[] adj = this.plot3Adj125[curIdx];
+						float bestDist = 10000f;
+						int bestIdx = -1;
+						for (int k = 0; k < adj.Length; k++)
+						{
+							int v = adj[k];
+							if (!available[v])
+							{
+								continue;
+							}
+							float dEnd = Vector2.Distance(destination, new Vector2(this.plot3[v].X, this.plot3[v].Z));
+							if (dEnd < bestDist)
+							{
+								bestDist = dEnd;
+								bestIdx = v;
+							}
+						}
+						if (bestIdx == -1)
+						{
+							flag = false;
+							final.Clear();
+							break;
+						}
+						Vector3 nextPt = this.plot3[bestIdx];
+						if (Vector2.DistanceSquared(destination, new Vector2(nextPt.X, nextPt.Z)) <= 15625f)
+						{
+							final.Add(nextPt);
+							flag = true;
+							break;
+						}
+						available[bestIdx] = false;
+						final.Add(nextPt);
+						curIdx = bestIdx;
+					}
+				}
 			}
 			if (final.Count < 1 && flag)
 			{
@@ -1941,6 +2239,18 @@ namespace Blood
 
 		// Token: 0x040027F6 RID: 10230
 		private int mazeid = -1;
+
+		private int[][] plot3Adj135;
+
+		private int[][] plot3Adj125;
+
+		private bool plot3HasDuplicates;
+
+		private int[] pathOrder;
+
+		private int[] pathRank;
+
+		private bool[] pathAvailable;
 
 		// Token: 0x02000110 RID: 272
 		public struct conductor
